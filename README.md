@@ -98,6 +98,33 @@ Optional flags: `--compact` (single-line JSON), `--include-examples` (scan `.exa
 
 ---
 
+## Sample Output
+
+When you run `/vulna`, the agent audits read-only and delivers a ranked Phase 4 report before touching any code:
+
+> ### Master Findings Table
+>
+> | ID | Type | Severity | Location (file:line) | Issue Summary |
+> | --- | --- | --- | --- | --- |
+> | VULN-001 | Secret | Critical | `.env:1` | Tracked `.env` file committed to git with MySQL credentials |
+> | VULN-002 | OWASP-A03 | Critical | `app/Models/OrderModel.php:47` | Raw SQL interpolation in `where()` allows SQL injection |
+> | VULN-003 | OWASP-A01 | High | `app/Controllers/InvoiceController.php:63` | Missing ownership check allows IDOR on other users' invoices |
+> | VULN-004 | Config | Medium | `app/Config/Database.php:34` | `DBDebug` hardcoded to `true` exposes SQL errors in responses |
+> | VULN-005 | QA-Perf | Medium | `routes/orders.js:88` | N+1 query inside order line-item loop |
+>
+> #### VULN-002 — SQL Injection in `OrderModel::findByStatus` (Critical)
+> - **Impact:** An attacker can inject arbitrary SQL via the `status` query parameter to read or dump database tables.
+> - **Evidence:** `app/Models/OrderModel.php:47` — `$this->db->query("SELECT * FROM orders WHERE status = '$status'");`
+> - **Remediation Patch:**
+>   ```diff
+>   - return $this->db->query("SELECT * FROM orders WHERE status = '$status'")->getResultArray();
+>   + return $this->db->query("SELECT * FROM orders WHERE status = ?", [$status])->getResultArray();
+>   ```
+>
+> *Approval Gate: Which finding IDs (e.g., `VULN-002`, `VULN-003`) would you like me to patch? No files have been modified.*
+
+---
+
 ## Repository Structure
 
 ```text
