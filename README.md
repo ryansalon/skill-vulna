@@ -45,27 +45,46 @@ Works across **Antigravity (AGY), Claude Code, OpenCode, Codex CLI / ChatGPT, Cu
 
 ## How to Install
 
-### Install Both Skills (`vulna` + `vulna-fix`)
+### Option 1: Using the Vulna CLI (Recommended)
+
+Run directly from GitHub (works immediately, zero dependencies):
 
 ```bash
+# Project-local install (vulna + vulna-fix)
+npx github:ryansalon/skill-vulna
+
+# Global install (auto-detects Antigravity, Claude Code, OpenCode, Codex, ~/.agents)
+npx github:ryansalon/skill-vulna -g
+```
+
+*(Once published to npm, you can also run `npx skill-vulna` and `npx skill-vulna -g`.)*
+
+Useful CLI flags:
+
+```bash
+npx github:ryansalon/skill-vulna --list                 # List bundled skills
+npx github:ryansalon/skill-vulna -g -y                  # Non-interactive global install
+npx github:ryansalon/skill-vulna --skill vulna          # Install vulna only
+npx github:ryansalon/skill-vulna --agent claude -g      # Target a specific agent runtime
+npx github:ryansalon/skill-vulna scan .                 # Run the secret & debug scanner directly
+```
+
+### Option 2: Using the Open `skills` CLI
+
+```bash
+# Install both skills into your project
 npx skills add ryansalon/skill-vulna
-```
 
-### Install Globally (Available Across All Projects)
-
-```bash
+# Install globally
 npx skills add ryansalon/skill-vulna -g
-```
 
-### List or Install an Individual Skill
-
-```bash
+# List or install a single skill
 npx skills add ryansalon/skill-vulna --list
 npx skills add ryansalon/skill-vulna --skill vulna
 npx skills add ryansalon/skill-vulna --skill vulna-fix
 ```
 
-### Manual Install (Any Agent Runtime)
+### Option 3: Manual Install (Any Agent Runtime)
 
 Copy `skills/vulna` and `skills/vulna-fix` into your project's `.agents/skills/` directory, or your agent's global skills folder (`~/.agents/skills/`, `~/.claude/skills/`, or `~/.gemini/config/skills/`).
 
@@ -151,6 +170,8 @@ When you run `/vulna`, the agent audits read-only and delivers a ranked Phase 4 
 skill-vulna/
 ├── assets/
 │   └── vulna-banner.png                  # Project README banner
+├── bin/
+│   └── vulna.js                          # Zero-dependency CLI installer & scanner wrapper
 ├── skills/
 │   ├── vulna/
 │   │   ├── SKILL.md                      # Read-only 4-phase security audit & QA skill (/vulna)
@@ -160,6 +181,7 @@ skill-vulna/
 │   │       └── owasp-checklist.md        # OWASP Top 10, MySQL & QA patterns (Laravel, CodeIgniter, Flask, Node)
 │   └── vulna-fix/
 │       └── SKILL.md                      # Guided remediation & read-only fix playbook skill (/vulna-fix)
+├── package.json
 ├── README.md
 ├── LICENSE
 └── .gitignore

@@ -1,0 +1,42 @@
+{
+  "name": "skill-vulna",
+  "version": "1.0.0",
+  "description": "Open Agent Skills for read-only security auditing (/vulna) and guided remediation (/vulna-fix)",
+  "license": "MIT",
+  "author": "Ryan Marc L. Salon",
+  "homepage": "https://github.com/ryansalon/skill-vulna#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ryansalon/skill-vulna.git"
+  },
+  "bugs": {
+    "url": "https://github.com/ryansalon/skill-vulna/issues"
+  },
+  "bin": {
+    "skill-vulna": "./bin/vulna.js",
+    "vulna": "./bin/vulna.js"
+  },
+  "files": [
+    "bin/",
+    "skills/",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "keywords": [
+    "agent-skills",
+    "security-audit",
+    "owasp",
+    "qa",
+    "vulna",
+    "antigravity",
+    "claude-code",
+    "opencode",
+    "codex",
+    "laravel",
+    "codeigniter",
+    "mysql"
+  ]
+}
