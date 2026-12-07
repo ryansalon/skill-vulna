@@ -18,12 +18,13 @@ Works across **Antigravity (AGY), Claude Code, OpenCode, Codex CLI / ChatGPT, Cu
 ## What Vulna Can Do
 
 ### 1. Audit & Discovery (`/vulna` — Read-Only)
-1. **Secret & Misconfiguration Discovery (`scripts/scan_secrets.py`)**
-   - Detects git-tracked and unignored `.env` files (while respecting `.gitignore`d local `.env` files).
-   - Flags hardcoded API keys, tokens, private keys, database connection URIs, PHP array passwords, CodeIgniter 4 dotted `.env` secrets, client-exposed `NEXT_PUBLIC_*`/`VITE_*`/`REACT_APP_*` secrets, and enabled debug flags (`DEBUG=True`, `APP_DEBUG=true`, `CI_ENVIRONMENT=development`, `db_debug`/`DBDebug`, PHP `display_errors`).
+1. **Secret & Misconfiguration Discovery (`scripts/scan_secrets.py` + optional `PATH` scanners)**
+   - Uses `scripts/scan_secrets.py` (zero-dependency Python stdlib default) to detect git-tracked and unignored `.env` files, hardcoded API keys/tokens/private keys, database connection URIs, PHP array passwords, CodeIgniter 4 dotted `.env` secrets, client-exposed `NEXT_PUBLIC_*`/`VITE_*`/`REACT_APP_*` secrets, and enabled debug flags (`DEBUG=True`, `APP_DEBUG=true`, `CI_ENVIRONMENT=development`, `db_debug`/`DBDebug`, PHP `display_errors`).
+   - Auto-detects optional external scanners (**`gitleaks`**, **`semgrep`**, **`trivy`**) *only if already installed on `PATH`* and runs them read-only without installing packages.
    - Redacts matched secrets in structured JSON output and maps entry points, routes, and auth middleware.
 2. **Dependency Audits & OWASP Top 10 Code Review**
-   - Runs read-only stack dependency audits (`composer audit`, `npm audit` / `pnpm audit` / `yarn audit`, `pip-audit` when available) and separates production vs. dev-only advisories.
+   - Runs read-only stack dependency audits (`composer audit`, `npm audit` / `pnpm audit` / `yarn audit`, `pip-audit`) and separates production vs. dev-only advisories.
+   - **No silent fallbacks:** If a required scanner or package auditor cannot run, Vulna explicitly marks that check as **`SKIPPED (tool unavailable)`** in the report rather than faking a manual scan.
    - Audits source code against [`skills/vulna/references/owasp-checklist.md`](skills/vulna/references/owasp-checklist.md) with false-positive guardrails.
    - **First-class stack coverage:** **PHP (Laravel & CodeIgniter 3/4)**, **MySQL**, **Python / Flask**, and **JavaScript / TypeScript / Node.js**, plus language-agnostic secret scanning and code review for any text-based repository.
 3. **Functional QA, Tests & Code Quality**
@@ -109,7 +110,7 @@ python3 skills/vulna/scripts/scan_secrets.py .
 python skills/vulna/scripts/scan_secrets.py .
 ```
 
-Optional flags: `--compact` (single-line JSON), `--include-examples` (scan `.example`/`.sample` files), `--fail-on-findings` (exit code `1` when findings exist). Use `# vulna:ignore` or `// vulna:ignore` for transparent inline suppressions.
+Optional flags: `--compact` (single-line JSON), `--include-examples` (scan `.example`/`.sample` files), `--fail-on-findings` (exit code `1` when findings exist). Output also includes `available_scanners` (`gitleaks`, `semgrep`, `trivy` detected on `PATH`). Use `# vulna:ignore` or `// vulna:ignore` for transparent inline suppressions.
 
 ---
 

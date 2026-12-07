@@ -51,15 +51,16 @@ Apply fixes in severity order, following stack best practices (consult `../vulna
 - **Dependency CVEs:** Update only to the minimal non-breaking fixed version in manifests/lockfiles unless the user approves major upgrades.
 
 ### Step 3: Re-Verify Every Fix
-Run read-only verification after applying patches:
+Run read-only verification after applying patches (never fabricate verification when a tool cannot run—record `SKIPPED (tool unavailable)` instead):
 
 1. **Secret & debug re-scan** (if secrets, `.env`, or debug configs were touched):
    ```bash
    python3 <skill_dir>/../vulna/scripts/scan_secrets.py .
    ```
-   *(Use `python` on Windows; if `../vulna/scripts/scan_secrets.py` is not installed alongside this skill, inspect the modified files directly.)*
-2. **Dependency re-audit** (if packages were updated): re-run `composer audit`, `npm audit` / `pnpm audit` / `yarn audit`, or `pip-audit`.
-3. **Test & lint verification:** Run existing test suites (`pytest`, `phpunit` / `php artisan test`, `npm test`) and linters/type checkers (`ruff check`, `phpstan`, `eslint`, `tsc --noEmit`) to confirm zero regressions.
+   *(Use `python` on Windows. If `scan_secrets.py` or Python cannot run, mark the secret re-scan as `SKIPPED (tool unavailable)`.)*
+2. **Optional external scanners:** If `gitleaks`, `semgrep`, or `trivy` surfaced an original finding and is installed on `PATH`, re-run it read-only to confirm the finding is resolved.
+3. **Dependency re-audit** (if packages were updated): re-run `composer audit`, `npm audit` / `pnpm audit` / `yarn audit`, or `pip-audit` (mark `SKIPPED (tool unavailable)` if unavailable).
+4. **Test & lint verification:** Run existing test suites (`pytest`, `phpunit` / `php artisan test`, `npm test`) and linters/type checkers (`ruff check`, `phpstan`, `eslint`, `tsc --noEmit`) to confirm zero regressions (mark `SKIPPED (tool unavailable)` if unavailable).
 
 ### Step 4: Remediation Summary Report
 Present a concise summary of what changed and what still needs human action:

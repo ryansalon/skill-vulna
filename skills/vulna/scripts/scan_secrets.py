@@ -10,6 +10,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from dataclasses import asdict, dataclass
@@ -18,6 +19,7 @@ from typing import Iterable
 
 MAX_FILE_BYTES = 2 * 1024 * 1024  # 2 MiB
 IGNORE_MARKER = "vulna:ignore"
+EXTERNAL_SCANNERS = ("gitleaks", "semgrep", "trivy")
 
 SKIP_DIRS = {
     ".git",
@@ -738,6 +740,11 @@ def scan_file(path: Path, root: Path) -> tuple[list[Finding], int]:
     return findings, suppressed
 
 
+def detect_external_scanners() -> dict[str, bool]:
+    """Check whether optional external scanners are already installed on PATH."""
+    return {tool: shutil.which(tool) is not None for tool in EXTERNAL_SCANNERS}
+
+
 def scan_repository(root: Path, include_examples: bool = False) -> dict[str, object]:
     root = root.resolve()
     self_path = Path(__file__).resolve()
@@ -812,6 +819,7 @@ def scan_repository(root: Path, include_examples: bool = False) -> dict[str, obj
         "scanned_root": root.as_posix(),
         "is_git_repo": git_detected,
         "scanned_files": scanned_count,
+        "available_scanners": detect_external_scanners(),
         "summary": {
             "total": len(findings),
             "suppressed": suppressed_total,

@@ -14,7 +14,7 @@ During Phases 1 through 4, operate in **strict read-only mode**:
 
 - **NEVER** create, edit, format, or delete repository files (no auto-fixers such as `eslint --fix`, `ruff --fix`, `npm audit fix`, or ad-hoc edits).
 - **NEVER** execute live exploits, active penetration payloads, credential stuffing, or destructive queries against local, staging, or production environments.
-- **NEVER** install packages or alter lockfiles to run missing scanners; if an audit CLI is unavailable, document the gap and inspect manifests/lockfiles manually.
+- **NEVER** install packages or alter lockfiles to run missing scanners; if a required scanner or package auditor is unavailable, mark that check as **`SKIPPED (tool unavailable)`** instead of faking a manual scan.
 - Even if the user asks to "audit and fix", complete Phases 1–4 read-only first and only apply patches **after** the user reviews the report and explicitly approves specific finding IDs.
 
 | Rationalization | Reality |
@@ -22,11 +22,13 @@ During Phases 1 through 4, operate in **strict read-only mode**:
 | "It's a tiny one-line fix, I'll patch it now." | Discovery must stay read-only. Report the patch and wait for approval. |
 | "Let me send a quick payload to localhost to confirm the bug." | Static evidence is required; never run live exploits without explicit approval. |
 | "I'll run `npm audit fix` to clear the vulnerabilities." | Mutates lockfiles and may break builds. Audit only; report recommended upgrades. |
+| "`pip-audit` isn't installed, I'll just eyeball `requirements.txt` and call it clean." | Never fake a missing tool check. Mark the check `SKIPPED (tool unavailable)`. |
 
-### 2. Evidence-Only & High-Precision Reporting
+### 2. Evidence-Only & No Silent Fallbacks
 - **Zero speculation:** Never report a vulnerability or bug unless you directly read the exact source lines or observed the exact tool output. Never guess file paths or line numbers.
+- **No silent manual fallbacks:** If `scan_secrets.py` (Python/shell unavailable) or a required stack dependency auditor (`composer audit`, `npm audit`/`pnpm audit`/`yarn audit`, `pip-audit`) cannot run, explicitly report that check as **`SKIPPED (tool unavailable)`** in Phase 4—never pretend a manual skim substitutes for the missing scanner or claim "0 vulnerabilities" for an unrun tool.
 - **Verify mitigations before reporting:** Before logging any finding, check route groups, global middleware, framework defaults (e.g., Blade `{{ }}`, Jinja2 auto-escaping, React JSX escaping, ORM parameterization), and upstream validators. Drop findings neutralized by existing defenses.
-- **Separate confirmed vs. unverified:** Only confirmed issues enter the Master Findings Table. Put anything that depends on external runtime/infra config (WAF, IAM, reverse proxy headers, prod `.env`) under **Residual Risks & Coverage Gaps**.
+- **Separate confirmed vs. unverified:** Only confirmed issues enter the Master Findings Table. Put anything that depends on external runtime/infra config (WAF, IAM, reverse proxy headers, prod `.env`) or skipped tools under **Residual Risks & Coverage Gaps**.
 - **Redact live secrets:** Never echo raw credentials, API keys, private keys, or tokens verbatim in the report. Always redact values (e.g., `AKIA...EF`).
 
 ---
@@ -37,20 +39,28 @@ Execute all four phases in order. Resolve bundled paths (`scripts/scan_secrets.p
 
 ### Phase 1: Secret Discovery & Attack Surface Mapping
 
-1. **Run the bundled secret scanner** using the Python interpreter (passing the target repository path):
+1. **Run the bundled secret scanner** (zero-dependency Python stdlib default) using the Python interpreter:
    ```bash
    python3 <skill_dir>/scripts/scan_secrets.py .
    ```
-   *(Use `python` instead of `python3` on Windows or environments where `python3` is unavailable. If shell execution is unavailable in the current agent runtime, perform the secret, `.env`, and debug-flag checks by reading files directly and note that CLI execution was skipped in Phase 4.)*
+   *(Use `python` on Windows where `python3` is not aliased. If Python or shell execution is unavailable, record **Secret Scan (`scan_secrets.py`)** as **`SKIPPED (tool unavailable)`** in Phase 4—do not silently substitute a fake manual scan.)*
 
    Review the structured JSON output for:
    - Tracked or unignored `.env` files (`tracked_env`)
    - Hardcoded API keys, tokens, private keys, client-exposed `NEXT_PUBLIC_`/`VITE_` secrets, database URIs, and passwords (`secret`)
    - Enabled debug flags such as `DEBUG=True`, `APP_DEBUG=true`, `CI_ENVIRONMENT=development`, `db_debug`/`DBDebug`, unsafe debug defaults, or PHP `display_errors` (`debug_flag`)
+   - `available_scanners`: auto-detected optional external scanners (`gitleaks`, `semgrep`, `trivy`) already installed on `PATH`.
 
    Confirm every scanner hit against surrounding source code to discard test fixtures or benign strings before reporting.
 
-2. **Map the application attack surface**:
+2. **Run optional external scanners (only if already installed on `PATH`):**
+   Check `available_scanners` from `scan_secrets.py` (never install missing tools):
+   - If `gitleaks` is installed: `gitleaks detect --source . --no-banner --redact` (add `--no-git` if not a git repo).
+   - If `semgrep` is installed: `semgrep scan --config auto --metrics=off --quiet`.
+   - If `trivy` is installed: `trivy fs . --scanners vuln,secret,misconfig --quiet`.
+   If an optional scanner is not installed, record it as `Not installed (optional)` in Phase 4.
+
+3. **Map the application attack surface**:
    - **Entry points**: HTTP routes, REST/GraphQL endpoints, controllers, webhooks, file upload handlers, public assets, CLI commands, and background job consumers.
    - **Trust boundaries & middleware**: Global and route-level auth middleware, session/JWT verification, RBAC/ABAC policies, CORS, CSRF protection, rate limiters, and public vs. authenticated route boundaries.
    - **Sensitive data sinks**: Database queries, shell/process calls, file system I/O, outbound HTTP clients, templating engines, and deserialization boundaries.
@@ -62,11 +72,12 @@ Execute all four phases in order. Resolve bundled paths (`scripts/scan_secrets.p
 1. **Run read-only dependency audits** for every stack detected in the target repo:
    - **PHP / Composer** (`composer.json` / `composer.lock`): `composer audit`
    - **JavaScript / Node.js** (`package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`): `npm audit`, `pnpm audit`, or `yarn audit` matching the lockfile
-   - **Python** (`requirements*.txt`, `pyproject.toml`, `poetry.lock`): `pip-audit` (if installed; otherwise note it was unavailable and review pinned versions manually)
+   - **Python** (`requirements*.txt`, `pyproject.toml`, `poetry.lock`): `pip-audit`
+   - If a required package auditor is not installed or cannot execute, mark that stack's dependency audit explicitly as **`SKIPPED (tool unavailable)`** in Phase 4—do **not** fake a manual CVE audit by guessing from version numbers.
    - Distinguish **production/runtime dependencies** from **dev-only dependencies**, note reachability where possible, and record advisory IDs (CVE/GHSA) and fixed versions.
 
 2. **Audit source code against OWASP Top 10 & database safety**:
-   - Read `<skill_dir>/references/owasp-checklist.md` (covering PHP/Laravel/CodeIgniter, MySQL, Python/Flask, and JavaScript/Node.js) and trace untrusted inputs across the entry points, middleware, queries, and sinks mapped in Phase 1.
+   - Read `<skill_dir>/references/owasp-checklist.md` (covering PHP/Laravel/CodeIgniter, MySQL, Python/Flask, and JavaScript/Node.js) and trace untrusted inputs across the entry points, middleware, queries, and sinks mapped in Phase 1 (incorporating any `semgrep` or `trivy` findings if those optional scanners ran).
    - Prioritize real exploitable code paths over checklist noise: trace input from request params, headers, cookies, files, and webhooks through validation, authorization, persistence, and rendering.
 
 ---
@@ -102,7 +113,7 @@ Compile all verified findings from Phases 1–3 into one structured report.
 
 1. **Audit Scope & Execution Summary**
    - **Stack & Scope**: Frameworks detected, key directories/modules audited, and any areas excluded or uninspected.
-   - **Commands Executed**: Exact audit/test/linter commands run and their outcomes (or why skipped).
+   - **Tool & Check Execution Status**: List every scanner, dependency auditor, test suite, and linter with its exact status: `PASSED`, `FINDINGS`, `SKIPPED (tool unavailable)`, or `Not installed (optional)` (for `gitleaks`, `semgrep`, `trivy`).
    - **Finding Counts**: Totals by severity (`Critical`, `High`, `Medium`, `Low`).
 
 2. **Master Findings Table** (sorted strictly from **Critical** to **Low**):
