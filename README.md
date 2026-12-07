@@ -164,31 +164,6 @@ When you run `/vulna`, the agent audits read-only and delivers a ranked Phase 4 
 
 ---
 
-## Repository Structure
-
-```text
-skill-vulna/
-├── assets/
-│   └── vulna-banner.png                  # Project README banner
-├── bin/
-│   └── vulna.js                          # Zero-dependency CLI installer & scanner wrapper
-├── skills/
-│   ├── vulna/
-│   │   ├── SKILL.md                      # Read-only 4-phase security audit & QA skill (/vulna)
-│   │   ├── scripts/
-│   │   │   └── scan_secrets.py           # Cross-platform stdlib secret & debug-flag scanner (JSON)
-│   │   └── references/
-│   │       └── owasp-checklist.md        # OWASP Top 10, MySQL & QA patterns (Laravel, CodeIgniter, Flask, Node)
-│   └── vulna-fix/
-│       └── SKILL.md                      # Guided remediation & read-only fix playbook skill (/vulna-fix)
-├── package.json
-├── README.md
-├── LICENSE
-└── .gitignore
-```
-
----
-
 ## License
 
 MIT © 2026 Ryan Marc L. Salon — see [LICENSE](LICENSE).
