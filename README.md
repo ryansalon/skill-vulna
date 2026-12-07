@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/vulna-banner.png" alt="VULNA" width="640" />
+</p>
+
 # Vulna (`skill-vulna`)
 
 **Vulna** is a portable [Open Agent Skills](https://agentskills.io) suite that pairs a **read-only security & functional QA auditor** (`/vulna`) with a **guided remediation & fix playbook command** (`/vulna-fix`).
@@ -145,6 +149,8 @@ When you run `/vulna`, the agent audits read-only and delivers a ranked Phase 4 
 
 ```text
 skill-vulna/
+├── assets/
+│   └── vulna-banner.png                  # Project README banner
 ├── skills/
 │   ├── vulna/
 │   │   ├── SKILL.md                      # Read-only 4-phase security audit & QA skill (/vulna)
