@@ -1,79 +1,94 @@
 # Vulna (`skill-vulna`)
 
-**Vulna** is a portable [Open Agent Skill](https://agentskills.io) that turns AI coding agents into a disciplined, **read-only security auditor and functional QA reviewer**.
+**Vulna** is a portable [Open Agent Skills](https://agentskills.io) suite that pairs a **read-only security & functional QA auditor** (`/vulna`) with a **guided remediation & fix playbook command** (`/vulna-fix`).
 
 Works across **Antigravity (AGY), Claude Code, OpenCode, Codex CLI / ChatGPT, Cursor, Gemini CLI, GitHub Copilot**, and any other Agent Skills-compatible runtime.
 
 ---
 
+## Included Skills
+
+| Command / Skill | Mode | Purpose |
+| --- | --- | --- |
+| **`/vulna`** | Strictly read-only | Runs a 4-phase security audit (secrets, dependencies, OWASP Top 10, MySQL, functional QA) and produces a severity-ranked report with copy-pasteable patches. |
+| **`/vulna-fix`** | Apply or Read-only Guide | Safely patches approved finding IDs and re-verifies with scanners/tests (`/vulna-fix VULN-001`), **or** explains step-by-step how to fix them manually without editing files (`/vulna-fix guide`). |
+
+---
+
 ## What Vulna Can Do
 
-Vulna runs a structured **4-phase read-only workflow**—never modifying files, mutating lockfiles, or executing live exploits without your explicit approval:
-
+### 1. Audit & Discovery (`/vulna` — Read-Only)
 1. **Secret & Misconfiguration Discovery (`scripts/scan_secrets.py`)**
    - Detects git-tracked and unignored `.env` files (while respecting `.gitignore`d local `.env` files).
    - Flags hardcoded API keys, tokens, private keys, database connection URIs, PHP array passwords, CodeIgniter 4 dotted `.env` secrets, client-exposed `NEXT_PUBLIC_*`/`VITE_*`/`REACT_APP_*` secrets, and enabled debug flags (`DEBUG=True`, `APP_DEBUG=true`, `CI_ENVIRONMENT=development`, `db_debug`/`DBDebug`, PHP `display_errors`).
    - Redacts matched secrets in structured JSON output and maps entry points, routes, and auth middleware.
-
 2. **Dependency Audits & OWASP Top 10 Code Review**
    - Runs read-only stack dependency audits (`composer audit`, `npm audit` / `pnpm audit` / `yarn audit`, `pip-audit` when available) and separates production vs. dev-only advisories.
-   - Audits source code against [`references/owasp-checklist.md`](references/owasp-checklist.md) with false-positive guardrails (verifying route groups, middleware, auto-escaping, and parameterized bindings before reporting).
+   - Audits source code against [`skills/vulna/references/owasp-checklist.md`](skills/vulna/references/owasp-checklist.md) with false-positive guardrails.
    - **First-class stack coverage:** **PHP (Laravel & CodeIgniter 3/4)**, **MySQL**, **Python / Flask**, and **JavaScript / TypeScript / Node.js**, plus language-agnostic secret scanning and code review for any text-based repository.
-
 3. **Functional QA, Tests & Code Quality**
    - Runs existing test suites and linters/type checkers in read-only mode (no `--fix`).
    - Reviews critical user flows for logic bugs, TOCTOU race conditions, missing validation, N+1 queries, MySQL schema/transaction flaws, and unhandled errors.
+4. **Prioritized Audit Report**
+   - Ranks all verified findings **Critical → Low** in a master table (`ID | Type | Severity | Location (file:line) | Issue Summary`) with **Impact**, redacted **Evidence**, copy-pasteable patches, and **Residual Risks & Coverage Gaps**.
 
-4. **Prioritized Audit Report & Copy-Pasteable Patches**
-   - Ranks all verified findings **Critical → Low** in a master table (`ID | Type | Severity | Location (file:line) | Issue Summary`).
-   - Provides **Impact**, **Evidence** (redacted), copy-pasteable remediation patches, and **Residual Risks & Coverage Gaps**—then waits for your approval before editing a single file.
+### 2. Guided Remediation & Fix Playbook (`/vulna-fix`)
+- **Apply Mode (`/vulna-fix VULN-001 VULN-002`, `/vulna-fix critical`, `/vulna-fix all`):** Applies minimal, framework-idiomatic patches strictly for your approved scope, re-runs `scan_secrets.py` / dependency audits / tests / linters to prove the fix works, and lists any required manual operational follow-ups (like rotating leaked keys or purging `.env` from git history).
+- **Guide / How-To Mode (`/vulna-fix guide`, `/vulna-fix guide VULN-002`):** Stays **read-only** and gives a step-by-step playbook for each finding: **Root Cause**, **Before → After code**, **Operational/Config steps**, and **How to Verify Locally**.
 
 ---
 
 ## How to Install
 
-### Project-Local Install (Recommended)
+### Install Both Skills (`vulna` + `vulna-fix`)
 
 ```bash
 npx skills add ryansalon/skill-vulna
 ```
 
-### Global Install (Available Across All Projects)
+### Install Globally (Available Across All Projects)
 
 ```bash
 npx skills add ryansalon/skill-vulna -g
 ```
 
+### List or Install an Individual Skill
+
+```bash
+npx skills add ryansalon/skill-vulna --list
+npx skills add ryansalon/skill-vulna --skill vulna
+npx skills add ryansalon/skill-vulna --skill vulna-fix
+```
+
 ### Manual Install (Any Agent Runtime)
 
-Clone or copy this repository into your project's `.agents/skills/vulna` directory, or your agent's global skills folder (`~/.agents/skills/vulna`, `~/.claude/skills/vulna`, or `~/.gemini/config/skills/vulna`).
+Copy `skills/vulna` and `skills/vulna-fix` into your project's `.agents/skills/` directory, or your agent's global skills folder (`~/.agents/skills/`, `~/.claude/skills/`, or `~/.gemini/config/skills/`).
 
 ---
 
 ## How to Use
 
-Invoke Vulna directly or describe the audit you need:
+| Agent / Runtime | Audit (Read-Only) | Fix or How-To Guide |
+| --- | --- | --- |
+| **Antigravity (AGY)** | `/vulna` | `/vulna-fix VULN-001` or `/vulna-fix guide` |
+| **Claude Code** | `/vulna` | `/vulna-fix critical` or `/vulna-fix guide` |
+| **OpenCode** | `/vulna` | `/vulna-fix VULN-002` or `/vulna-fix guide` |
+| **Codex CLI / ChatGPT** | `$vulna` (or attach `skills/vulna/SKILL.md` + checklist) | `$vulna-fix VULN-001` or *"Use vulna-fix guide"* |
+| **Cursor / Gemini CLI / Others** | *"Run a vulna security audit on this repo"* | *"Use vulna-fix to patch VULN-001 and VULN-002"* |
 
-| Agent / Runtime | How to Invoke |
-| --- | --- |
-| **Antigravity (AGY)** | `/vulna` or *"Run a security audit and QA review on this repo"* |
-| **Claude Code** | `/vulna` or *"Use vulna to run a security and QA audit"* |
-| **OpenCode** | `/vulna` or *"Audit this codebase with vulna"* |
-| **Codex CLI / ChatGPT** | `$vulna` in Codex CLI, or upload `SKILL.md` + `references/owasp-checklist.md` to a ChatGPT Project / Custom GPT |
-| **Cursor / Gemini CLI / Others** | *"Use the vulna skill to audit auth, dependencies, and critical flows"* |
-
-### Example Prompts
+### Typical Two-Step Workflow
 
 ```text
+# Step 1: Discover and prioritize issues (strictly read-only)
 /vulna
-```
 
-```text
-/vulna run a pre-release security audit and functional QA review on this repo
-```
+# Step 2A: Apply and verify selected fixes safely
+/vulna-fix VULN-001 VULN-002
+# or patch by severity:
+/vulna-fix critical
 
-```text
-Use the vulna skill to audit the authentication middleware, MySQL queries, and checkout flow.
+# Step 2B: Or get a read-only step-by-step guide without editing any files
+/vulna-fix guide VULN-001 VULN-002
 ```
 
 ### Scaling to Large Monorepos with `/swarm` (Antigravity)
@@ -89,9 +104,9 @@ On large monorepos, combine `/swarm` with `vulna` so parallel workers audit each
 Run the zero-dependency Python scanner directly on Windows, macOS, or Linux (or in CI):
 
 ```bash
-python3 scripts/scan_secrets.py .
+python3 skills/vulna/scripts/scan_secrets.py .
 # On Windows if python3 is not aliased:
-python scripts/scan_secrets.py .
+python skills/vulna/scripts/scan_secrets.py .
 ```
 
 Optional flags: `--compact` (single-line JSON), `--include-examples` (scan `.example`/`.sample` files), `--fail-on-findings` (exit code `1` when findings exist). Use `# vulna:ignore` or `// vulna:ignore` for transparent inline suppressions.
@@ -121,7 +136,7 @@ When you run `/vulna`, the agent audits read-only and delivers a ranked Phase 4 
 >   + return $this->db->query("SELECT * FROM orders WHERE status = ?", [$status])->getResultArray();
 >   ```
 >
-> *Approval Gate: Which finding IDs (e.g., `VULN-002`, `VULN-003`) would you like me to patch? No files have been modified.*
+> *Next step: Run `/vulna-fix VULN-002 VULN-003` to apply and verify these patches, or `/vulna-fix guide` for step-by-step manual instructions. No files have been modified.*
 
 ---
 
@@ -129,11 +144,15 @@ When you run `/vulna`, the agent audits read-only and delivers a ranked Phase 4 
 
 ```text
 skill-vulna/
-├── SKILL.md                      # Portable skill spec, read-only rules, and 4-phase workflow
-├── scripts/
-│   └── scan_secrets.py           # Cross-platform stdlib secret & debug-flag scanner (JSON output)
-├── references/
-│   └── owasp-checklist.md        # OWASP Top 10, MySQL & QA patterns (Laravel, CodeIgniter, Flask, Node.js)
+├── skills/
+│   ├── vulna/
+│   │   ├── SKILL.md                      # Read-only 4-phase security audit & QA skill (/vulna)
+│   │   ├── scripts/
+│   │   │   └── scan_secrets.py           # Cross-platform stdlib secret & debug-flag scanner (JSON)
+│   │   └── references/
+│   │       └── owasp-checklist.md        # OWASP Top 10, MySQL & QA patterns (Laravel, CodeIgniter, Flask, Node)
+│   └── vulna-fix/
+│       └── SKILL.md                      # Guided remediation & read-only fix playbook skill (/vulna-fix)
 ├── README.md
 ├── LICENSE
 └── .gitignore

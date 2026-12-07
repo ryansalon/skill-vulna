@@ -125,5 +125,5 @@ Compile all verified findings from Phases 1–3 into one structured report.
 4. **Residual Risks & Coverage Gaps**
    - List anything static review could not verify (e.g., production environment variables, cloud IAM/WAF, unavailable scanners, or untested runtime paths).
 
-5. **Approval Gate**
-   - End by asking which finding IDs (if any) the user approves for patching. Do not modify any files until confirmed.
+5. **Approval Gate & Remediation Handoff**
+   - End by asking which finding IDs (if any) the user approves for patching, and suggest running `/vulna-fix <IDs | critical | all>` to apply and verify fixes safely—or `/vulna-fix guide <IDs>` for a read-only, step-by-step manual fix playbook. Do not modify any files until confirmed.
