@@ -1,0 +1,129 @@
+---
+name: vulna
+description: Use when asked to perform a security audit, pentest review, OWASP Top 10 check, secret scan, dependency vulnerability audit, pre-release security review, or functional QA review of a codebase.
+---
+
+# Vulna — Security Audit & Functional QA Skill
+
+Systematic, read-only security auditing and functional QA for web applications, APIs, and services. Every finding must be backed by direct code or tool evidence so results can be trusted without guesswork.
+
+## Non-Negotiable Rules
+
+### 1. Strict Read-Only Discovery
+During Phases 1 through 4, operate in **strict read-only mode**:
+
+- **NEVER** create, edit, format, or delete repository files (no auto-fixers such as `eslint --fix`, `ruff --fix`, `npm audit fix`, or ad-hoc edits).
+- **NEVER** execute live exploits, active penetration payloads, credential stuffing, or destructive queries against local, staging, or production environments.
+- **NEVER** install packages or alter lockfiles to run missing scanners; if an audit CLI is unavailable, document the gap and inspect manifests/lockfiles manually.
+- Even if the user asks to "audit and fix", complete Phases 1–4 read-only first and only apply patches **after** the user reviews the report and explicitly approves specific finding IDs.
+
+| Rationalization | Reality |
+| --- | --- |
+| "It's a tiny one-line fix, I'll patch it now." | Discovery must stay read-only. Report the patch and wait for approval. |
+| "Let me send a quick payload to localhost to confirm the bug." | Static evidence is required; never run live exploits without explicit approval. |
+| "I'll run `npm audit fix` to clear the vulnerabilities." | Mutates lockfiles and may break builds. Audit only; report recommended upgrades. |
+
+### 2. Evidence-Only & High-Precision Reporting
+- **Zero speculation:** Never report a vulnerability or bug unless you directly read the exact source lines or observed the exact tool output. Never guess file paths or line numbers.
+- **Verify mitigations before reporting:** Before logging any finding, check route groups, global middleware, framework defaults (e.g., Blade `{{ }}`, Jinja2 auto-escaping, React JSX escaping, ORM parameterization), and upstream validators. Drop findings neutralized by existing defenses.
+- **Separate confirmed vs. unverified:** Only confirmed issues enter the Master Findings Table. Put anything that depends on external runtime/infra config (WAF, IAM, reverse proxy headers, prod `.env`) under **Residual Risks & Coverage Gaps**.
+- **Redact live secrets:** Never echo raw credentials, API keys, private keys, or tokens verbatim in the report. Always redact values (e.g., `AKIA...EF`).
+
+---
+
+## Workflow
+
+Execute all four phases in order. Resolve bundled paths (`scripts/scan_secrets.py`, `references/owasp-checklist.md`) relative to the directory containing this `SKILL.md`.
+
+### Phase 1: Secret Discovery & Attack Surface Mapping
+
+1. **Run the bundled secret scanner** using the Python interpreter (passing the target repository path):
+   ```bash
+   python3 <skill_dir>/scripts/scan_secrets.py .
+   ```
+   *(Use `python` instead of `python3` on Windows or environments where `python3` is unavailable. If shell execution is unavailable in the current agent runtime, perform the secret, `.env`, and debug-flag checks by reading files directly and note that CLI execution was skipped in Phase 4.)*
+
+   Review the structured JSON output for:
+   - Tracked or unignored `.env` files (`tracked_env`)
+   - Hardcoded API keys, tokens, private keys, client-exposed `NEXT_PUBLIC_`/`VITE_` secrets, database URIs, and passwords (`secret`)
+   - Enabled debug flags such as `DEBUG=True`, `APP_DEBUG=true`, `CI_ENVIRONMENT=development`, `db_debug`/`DBDebug`, unsafe debug defaults, or PHP `display_errors` (`debug_flag`)
+
+   Confirm every scanner hit against surrounding source code to discard test fixtures or benign strings before reporting.
+
+2. **Map the application attack surface**:
+   - **Entry points**: HTTP routes, REST/GraphQL endpoints, controllers, webhooks, file upload handlers, public assets, CLI commands, and background job consumers.
+   - **Trust boundaries & middleware**: Global and route-level auth middleware, session/JWT verification, RBAC/ABAC policies, CORS, CSRF protection, rate limiters, and public vs. authenticated route boundaries.
+   - **Sensitive data sinks**: Database queries, shell/process calls, file system I/O, outbound HTTP clients, templating engines, and deserialization boundaries.
+
+---
+
+### Phase 2: Dependency Audits & OWASP Top 10 Review
+
+1. **Run read-only dependency audits** for every stack detected in the target repo:
+   - **PHP / Composer** (`composer.json` / `composer.lock`): `composer audit`
+   - **JavaScript / Node.js** (`package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`): `npm audit`, `pnpm audit`, or `yarn audit` matching the lockfile
+   - **Python** (`requirements*.txt`, `pyproject.toml`, `poetry.lock`): `pip-audit` (if installed; otherwise note it was unavailable and review pinned versions manually)
+   - Distinguish **production/runtime dependencies** from **dev-only dependencies**, note reachability where possible, and record advisory IDs (CVE/GHSA) and fixed versions.
+
+2. **Audit source code against OWASP Top 10 & database safety**:
+   - Read `<skill_dir>/references/owasp-checklist.md` (covering PHP/Laravel/CodeIgniter, MySQL, Python/Flask, and JavaScript/Node.js) and trace untrusted inputs across the entry points, middleware, queries, and sinks mapped in Phase 1.
+   - Prioritize real exploitable code paths over checklist noise: trace input from request params, headers, cookies, files, and webhooks through validation, authorization, persistence, and rendering.
+
+---
+
+### Phase 3: Functional QA, Tests & Code Quality
+
+1. **Run existing verification suites** (read-only flags only—never `--fix` or `--write`):
+   - Run unit/integration tests (`pytest`, `phpunit` / `php artisan test`, `npm test`, etc.) and record exact pass/fail counts or skipped suites.
+   - Run configured linters and type checkers (`ruff check`, `mypy`, `phpstan`, `eslint`, `tsc --noEmit`) when present.
+
+2. **Review critical user flows** (authentication, signup/password reset, payments/credits, role changes, core CRUD mutations, uploads, webhooks):
+   - **Logic bugs & concurrency**: Off-by-one errors, broken state transitions, inverted auth/boolean checks, floating-point money math, and TOCTOU race conditions (missing DB transactions or row locks on balances/inventory/coupons).
+   - **Missing validation**: Missing schema/FormRequest validation, unbounded pagination/arrays, missing upload size/MIME/extension checks, and missing boundary checks (negative quantities, zero division, null dereferences).
+   - **N+1 queries & bottlenecks**: Queries or HTTP calls inside loops, missing eager loading, unbounded `all()` fetches, and missing outbound request timeouts.
+   - **Unhandled errors**: Swallowed exceptions (`except: pass`, empty `catch`), unhandled promise rejections, raw internal errors leaked to clients, and partial writes on failure.
+
+---
+
+### Phase 4: Prioritized Report & Remediation
+
+Compile all verified findings from Phases 1–3 into one structured report.
+
+#### Severity Rubric
+
+| Severity | Criteria |
+| --- | --- |
+| **Critical** | Directly exploitable with severe impact: RCE, SQL injection, auth bypass, tracked `.env`/live production secrets, arbitrary account takeover, or severe data loss/corruption. |
+| **High** | Significant security or functional risk: IDOR/broken access control, stored XSS, SSRF, unignored `.env` or hardcoded non-trivial credentials, reachable high/critical prod dependency CVE, or broken core business flow/race condition. |
+| **Medium** | Conditional or moderate impact: missing CSRF/rate limiting, `DEBUG=True`/`APP_DEBUG=true` in config, weak crypto/cookie flags, N+1 queries on hot endpoints, missing validation causing 500s, or moderate prod dependency CVEs. |
+| **Low** | Defense-in-depth or minor quality issue: missing hardening headers, overly verbose errors, dead/swallowed error paths, minor test gaps, or low-severity/dev-only dependency advisories. |
+
+#### Required Output Format
+
+1. **Audit Scope & Execution Summary**
+   - **Stack & Scope**: Frameworks detected, key directories/modules audited, and any areas excluded or uninspected.
+   - **Commands Executed**: Exact audit/test/linter commands run and their outcomes (or why skipped).
+   - **Finding Counts**: Totals by severity (`Critical`, `High`, `Medium`, `Low`).
+
+2. **Master Findings Table** (sorted strictly from **Critical** to **Low**):
+
+   ```markdown
+   | ID | Type | Severity | Location (file:line) | Issue Summary |
+   | --- | --- | --- | --- | --- |
+   | VULN-001 | Secret | Critical | .env:1 | Tracked .env file committed to version control |
+   | VULN-002 | OWASP-A01 | High | app/Http/Controllers/OrderController.php:42 | Missing ownership check allows IDOR on order details |
+   | VULN-003 | QA-Perf | Medium | routes/orders.js:88 | N+1 query inside order line-item loop |
+   ```
+
+   Use consistent `Type` tags: `Secret`, `Config`, `Dependency`, `OWASP-A01`..`OWASP-A10`, `QA-Logic`, `QA-Validation`, `QA-Perf`, `QA-Error`. If no confirmed findings exist in a severity level (or overall), state that explicitly rather than inventing filler issues.
+
+3. **Detailed Findings** (one section per finding ID, in the same severity order):
+   - **Impact**: Concrete security, data integrity, or user-facing consequence.
+   - **Evidence**: Exact `file:line`, verified code excerpt or redacted command output (never raw secrets).
+   - **Remediation Patch**: Minimal, copy-pasteable unified diff or drop-in code patch, plus required operational actions (e.g., rotating exposed keys or purging `.env` from git history).
+
+4. **Residual Risks & Coverage Gaps**
+   - List anything static review could not verify (e.g., production environment variables, cloud IAM/WAF, unavailable scanners, or untested runtime paths).
+
+5. **Approval Gate**
+   - End by asking which finding IDs (if any) the user approves for patching. Do not modify any files until confirmed.
