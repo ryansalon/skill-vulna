@@ -110,6 +110,26 @@ EXAMPLE_SUFFIXES = (
     ".schema",
 )
 
+TEST_DIR_NAMES = {
+    "tests",
+    "test",
+    "__tests__",
+    "__mocks__",
+    "spec",
+    "specs",
+    "cypress",
+    "playwright",
+}
+
+TEST_PATH_PAIRS = (
+    ("database", "factories"),
+    ("db", "factories"),
+)
+
+TEST_FILENAME_RE = re.compile(
+    r"(?:\.(?:test|spec)\.[^.]+$|(?:Test|Tests)\.php$|_test\.php$|^test_.*\.py$|_test\.(?:py|go|rb|rs)$)"
+)
+
 PLACEHOLDER_SUBSTRINGS = (
     "changeme",
     "change_me",
@@ -169,6 +189,87 @@ PLACEHOLDER_EXACT = {
     "localhost",
     "127.0.0.1",
 }
+
+# Common framework model casts, hashing schemes, validation keywords, and schema types
+# that frequently appear on the RHS of generic password/secret/token assignments.
+FRAMEWORK_NON_SECRET_EXACT = {
+    "hashed",
+    "encrypted",
+    "encrypted:array",
+    "encrypted:collection",
+    "encrypted:object",
+    "encrypted:json",
+    "decrypted",
+    "bcrypt",
+    "argon",
+    "argon2",
+    "argon2i",
+    "argon2id",
+    "pbkdf2",
+    "scrypt",
+    "nullable",
+    "confirmed",
+    "sometimes",
+    "present",
+    "prohibited",
+    "filled",
+    "excluded",
+    "current_password",
+    "password_confirmation",
+    "varchar",
+    "nvarchar",
+    "text",
+    "mediumtext",
+    "longtext",
+    "binary",
+    "varbinary",
+    "boolean",
+    "integer",
+    "bigint",
+    "decimal",
+    "float",
+    "double",
+    "datetime",
+    "immutable_datetime",
+    "timestamp",
+    "array",
+    "object",
+    "collection",
+    "json",
+    "hidden",
+    "masked",
+    "readonly",
+    "writeonly",
+}
+
+VALIDATION_RULE_KEYWORDS = {
+    "required",
+    "nullable",
+    "sometimes",
+    "string",
+    "min",
+    "max",
+    "confirmed",
+    "current_password",
+    "regex",
+    "alpha",
+    "alpha_num",
+    "alpha_dash",
+    "between",
+    "different",
+    "same",
+    "bail",
+    "filled",
+    "present",
+    "prohibited",
+    "unique",
+    "exists",
+    "ascii",
+    "lowercase",
+    "uppercase",
+}
+
+VALIDATION_SEGMENT_RE = re.compile(r"^[a-z][a-z0-9_]*(?::[^|\s]+)?$", re.IGNORECASE)
 
 UPPER_SNAKE_RE = re.compile(r"^[A-Z][A-Z0-9_]{2,}$")
 DOTTED_KEY_RE = re.compile(r"^[a-z][a-z0-9_-]*(\.[a-z0-9_-]+)+$")
@@ -516,7 +617,31 @@ def is_env_filename(name: str) -> bool:
 
 def is_example_file(name: str) -> bool:
     lower = name.lower()
-    return any(lower.endswith(suffix) for suffix in EXAMPLE_SUFFIXES)
+    if any(lower.endswith(suffix) for suffix in EXAMPLE_SUFFIXES):
+        return True
+    return any(suffix in EXAMPLE_SUFFIXES for suffix in Path(lower).suffixes)
+
+
+def is_test_or_factory_path(rel_parts: tuple[str, ...], filename: str) -> bool:
+    if is_env_filename(filename):
+        return False
+    dir_parts = tuple(part.lower() for part in rel_parts[:-1])
+    if any(part in TEST_DIR_NAMES for part in dir_parts):
+        return True
+    for idx in range(len(dir_parts) - 1):
+        if (dir_parts[idx], dir_parts[idx + 1]) in TEST_PATH_PAIRS:
+            return True
+    return bool(TEST_FILENAME_RE.search(filename))
+
+
+def is_validation_rule_string(value: str) -> bool:
+    if "|" not in value:
+        return False
+    parts = [part.strip() for part in value.split("|")]
+    if len(parts) < 2 or any(not VALIDATION_SEGMENT_RE.match(p) for p in parts):
+        return False
+    rule_names = {p.split(":", 1)[0].lower() for p in parts}
+    return bool(rule_names & VALIDATION_RULE_KEYWORDS)
 
 
 def is_placeholder(value: str, *, generic: bool) -> bool:
@@ -538,6 +663,10 @@ def is_placeholder(value: str, *, generic: bool) -> bool:
         return True
 
     if generic:
+        if lower in FRAMEWORK_NON_SECRET_EXACT:
+            return True
+        if is_validation_rule_string(stripped):
+            return True
         # Filter common non-secret UI copy, i18n keys, env-var references, and paths
         if " " in stripped:
             return True
@@ -618,10 +747,12 @@ def should_skip_file(
     root: Path,
     self_path: Path,
     include_examples: bool,
-) -> bool:
+    include_tests: bool = False,
+) -> tuple[bool, bool]:
+    """Return (should_skip, skipped_as_test_or_factory)."""
     try:
         if path.resolve() == self_path:
-            return True
+            return True, False
     except OSError:
         pass
 
@@ -631,27 +762,29 @@ def should_skip_file(
         rel_parts = path.parts
 
     if any(part in SKIP_DIRS for part in rel_parts[:-1]):
-        return True
+        return True, False
 
     name = path.name
     if name in SKIP_FILENAMES:
-        return True
+        return True, False
     if not include_examples and is_example_file(name):
-        return True
+        return True, False
     if path.suffix.lower() in SKIP_EXTENSIONS:
-        return True
+        return True, False
     if name.endswith(".min.js") or name.endswith(".min.css"):
-        return True
+        return True, False
+    if not include_tests and not is_env_filename(name) and is_test_or_factory_path(rel_parts, name):
+        return True, True
 
     try:
         stat = path.stat()
     except OSError:
-        return True
+        return True, False
 
     if stat.st_size == 0 or stat.st_size > MAX_FILE_BYTES:
-        return True
+        return True, False
 
-    return False
+    return False, False
 
 
 def is_binary_file(path: Path) -> bool:
@@ -745,7 +878,11 @@ def detect_external_scanners() -> dict[str, bool]:
     return {tool: shutil.which(tool) is not None for tool in EXTERNAL_SCANNERS}
 
 
-def scan_repository(root: Path, include_examples: bool = False) -> dict[str, object]:
+def scan_repository(
+    root: Path,
+    include_examples: bool = False,
+    include_tests: bool = False,
+) -> dict[str, object]:
     root = root.resolve()
     self_path = Path(__file__).resolve()
     git_detected = is_git_repo(root)
@@ -788,8 +925,14 @@ def scan_repository(root: Path, include_examples: bool = False) -> dict[str, obj
         candidate_files = list(walk_files(root))
 
     scanned_count = 0
+    skipped_test_count = 0
     for path in candidate_files:
-        if should_skip_file(path, root, self_path, include_examples):
+        skip, is_test_skip = should_skip_file(
+            path, root, self_path, include_examples, include_tests
+        )
+        if skip:
+            if is_test_skip:
+                skipped_test_count += 1
             continue
         if is_binary_file(path):
             continue
@@ -819,6 +962,9 @@ def scan_repository(root: Path, include_examples: bool = False) -> dict[str, obj
         "scanned_root": root.as_posix(),
         "is_git_repo": git_detected,
         "scanned_files": scanned_count,
+        "skipped_test_files": skipped_test_count,
+        "include_examples": include_examples,
+        "include_tests": include_tests,
         "available_scanners": detect_external_scanners(),
         "summary": {
             "total": len(findings),
@@ -849,6 +995,11 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         help="Also scan .example/.sample/.template files.",
     )
     parser.add_argument(
+        "--include-tests",
+        action="store_true",
+        help="Also scan test directories (tests/, __tests__/), database/factories/, and test files.",
+    )
+    parser.add_argument(
         "--compact",
         action="store_true",
         help="Emit compact single-line JSON instead of indented JSON.",
@@ -872,7 +1023,11 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(error_payload, indent=None if args.compact else 2))
         return 2
 
-    report = scan_repository(target, include_examples=args.include_examples)
+    report = scan_repository(
+        target,
+        include_examples=args.include_examples,
+        include_tests=args.include_tests,
+    )
     print(json.dumps(report, indent=None if args.compact else 2))
 
     if args.fail_on_findings and report["summary"]["total"] > 0:  # type: ignore[index]

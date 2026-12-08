@@ -1,6 +1,6 @@
 ---
 name: vulna-fix
-description: Use when asked to fix, patch, remediate, or explain step-by-step how to fix vulnerabilities, leaked secrets, dependency CVEs, or functional QA issues found by a vulna security audit.
+description: Use only when explicitly invoked to fix, patch, remediate, or explain step-by-step how to resolve vulnerabilities, leaked secrets, dependency CVEs, or QA findings from a vulna audit. Do not use for initial read-only auditing (use vulna), new feature development, or unrelated refactoring.
 ---
 
 # Vulna Fix — Guided Remediation & Fix Playbook
@@ -26,7 +26,8 @@ Choose the mode from the user's request:
   - Never run `git filter-repo`, `git push --force`, or `git reset --hard` automatically.
   - Never run `npm audit fix --force` or major-version upgrades without warning the user about breaking changes and getting confirmation.
 - **Never hardcode replacement secrets:** Replace leaked secrets with environment variable lookups (`env()`, `os.getenv()`, `process.env`) and document safe placeholders in `.env.example`.
-- **Evidence before claiming fixed:** Never mark a finding as verified unless you directly re-ran the relevant scanner, audit CLI, test suite, or linter and observed passing output.
+- **Evidence before claiming fixed:** Never mark a finding as verified unless you directly re-ran the relevant scanner, audit CLI, test suite, or linter and observed passing output. For CSP, CORS, or cookie changes, unit-test header assertions alone never prove browser compatibility—require a live DevTools Console + Network smoke check.
+- **Verify true concurrency protection:** Never assume `DB::transaction()` alone prevents race conditions or double writes; confirm row locking (`lockForUpdate()`), atomic conditional updates, or a database `UNIQUE` constraint is in place.
 
 ---
 
@@ -46,8 +47,9 @@ Apply fixes in severity order, following stack best practices (consult `../vulna
 - **Hardcoded secrets / DB credentials:** Move values to environment variables (`env()`, `os.getenv()`, `process.env`) and add safe placeholder entries to `.env.example`.
 - **Debug flags (`DEBUG=True`, `APP_DEBUG=true`, `CI_ENVIRONMENT=development`, `DBDebug`/`db_debug`):** Switch production/default configs to `false` / `production` while keeping env-var overrides safe (`false` default).
 - **Injection (SQLi, XSS, Command, SSTI):** Convert string interpolation to parameterized bindings (`?`, `$1`, ORM filters), add strict allowlists for dynamic `ORDER BY`/column identifiers, escape template output (`{{ }}`, `esc()`, `html_escape()`), and pass command arguments as arrays.
-- **Access control / Auth / CSRF:** Add missing auth middleware / Laravel Policies / CI4 `Filters`, enforce owner/tenant query scoping, enable CSRF checks, enforce timing-safe comparisons (`hash_equals`, `hmac.compare_digest`, `timingSafeEqual`), and regenerate sessions on login.
-- **MySQL & QA issues:** Wrap multi-step writes in transactions with row locks (`FOR UPDATE`) or atomic conditional updates, eliminate N+1 queries with eager loading / `JOIN` / `IN (...)` batching, add input validation schemas, and replace empty `catch`/`except: pass` blocks with proper error handling.
+- **Access control / Auth / CSRF:** Add missing auth middleware / Laravel Policies / CI4 `Filters`, enforce owner/tenant query scoping, enable CSRF checks, enforce timing-safe comparisons (`hash_equals`, `hmac.compare_digest`, `timingSafeEqual`), and regenerate sessions on login. On account suspension/deactivation, clear/rotate `remember_token`, revoke active sessions and API tokens, and enforce active-status checks in auth middleware.
+- **Security headers, CSP, CORS & cookies:** Apply least-privilege CSP, CORS allowlists, and `HttpOnly`/`Secure`/`SameSite` flags without breaking legitimate assets or auth callbacks. For Laravel/Vite apps, guard strict CSP rules with `Vite::isRunningHot()` (or dev-server origins/nonces) so Vite HMR, inline styles, and charts keep working in development and production.
+- **MySQL, Concurrency & QA issues:** Never rely on `DB::transaction()` alone to stop concurrent double writes—verify whether pessimistic row locking (`lockForUpdate()` / `SELECT ... FOR UPDATE`), an atomic conditional `UPDATE ... WHERE`, or a database `UNIQUE` constraint (with clean duplicate-key exception handling for concurrent inserts) is required. Eliminate N+1 queries with eager loading / `JOIN` / `IN (...)` batching, add input validation schemas, and replace empty `catch`/`except: pass` blocks with proper error handling.
 - **Dependency CVEs:** Update only to the minimal non-breaking fixed version in manifests/lockfiles unless the user approves major upgrades.
 
 ### Step 3: Re-Verify Every Fix
@@ -61,6 +63,8 @@ Run read-only verification after applying patches (never fabricate verification 
 2. **Optional external scanners:** If `gitleaks`, `semgrep`, or `trivy` surfaced an original finding and is installed on `PATH`, re-run it read-only to confirm the finding is resolved.
 3. **Dependency re-audit** (if packages were updated): re-run `composer audit`, `npm audit` / `pnpm audit` / `yarn audit`, or `pip-audit` (mark `SKIPPED (tool unavailable)` if unavailable).
 4. **Test & lint verification:** Run existing test suites (`pytest`, `phpunit` / `php artisan test`, `npm test`) and linters/type checkers (`ruff check`, `phpstan`, `eslint`, `tsc --noEmit`) to confirm zero regressions (mark `SKIPPED (tool unavailable)` if unavailable).
+5. **Live browser smoke check (required for CSP, CORS, cookie, or security-header patches):** Unit/feature tests that only assert HTTP headers do **not** catch blocked inline styles, charts, third-party embeds, CORS preflight failures, or broken Vite HMR. Whenever security headers or cookies change, run a live browser DevTools **Console + Network** smoke check (and confirm `Vite::isRunningHot()` behavior for Laravel/Vite apps). If no live browser environment is available, record `REQUIRED MANUAL CHECK (browser unavailable)` in `Verification` and `Follow-up Required`—never claim browser compatibility passed from PHPUnit/unit header assertions alone.
+6. **Concurrency guard check (required for race-condition fixes):** Confirm the patch enforces true mutual exclusion—`lockForUpdate()` on an existing row, an atomic conditional `UPDATE ... WHERE`, or a database `UNIQUE` constraint with duplicate-key handling for concurrent inserts—not an unlocked `DB::transaction()`.
 
 ### Step 4: Remediation Summary Report
 Present a concise summary of what changed and what still needs human action:
@@ -83,4 +87,13 @@ When the user asks how to fix findings (`/vulna-fix guide ...` or *"how do I fix
 1. **Root Cause (Why It's Vulnerable):** Plain-English explanation of the bug and what goes wrong if left unpatched.
 2. **Exact Code Change (Before → After):** File path, line numbers, and copy-pasteable diff or drop-in replacement.
 3. **Operational / Config Steps:** Non-code actions required (e.g., `git rm --cached .env`, rotating leaked keys, setting `APP_DEBUG=false` in prod, tightening MySQL user `GRANT`s, running migrations).
-4. **How to Verify Locally:** Exact command, unit test, or safe check the developer can run to confirm the fix works without regressions.
+4. **How to Verify Locally:** Exact command, unit test, or safe check the developer can run to confirm the fix works without regressions—including a DevTools Console + Network smoke check (and `Vite::isRunningHot()` check for Laravel/Vite apps) for any CSP, CORS, or cookie patch, and lock/unique-constraint verification for concurrency fixes.
+
+---
+
+## Gotchas
+
+- **PHPUnit passes while strict CSP breaks browser scripts:** Feature tests that only assert `Content-Security-Policy` headers pass even when strict CSP blocks inline styles, charting libraries, embeds, or Vite HMR. Always run a DevTools Console + Network smoke check and handle `Vite::isRunningHot()` in Laravel/Vite apps.
+- **`DB::transaction()` without locks or `UNIQUE` constraints:** A bare transaction does not prevent two concurrent requests from reading the same row or missing record and double-writing. Add `lockForUpdate()` for existing rows, an atomic `UPDATE ... WHERE`, or a DB `UNIQUE` constraint (catching duplicate-key exceptions) for concurrent inserts.
+- **Incomplete account suspension fixes:** Updating `is_active` or `suspended_at` without clearing `remember_token`, invalidating active sessions/API tokens, and rejecting suspended accounts in auth middleware leaves existing user sessions usable.
+- **Cookie & CORS tightening breaking auth flows:** Adding `SameSite=Strict`, `Secure`, or narrow CORS origins can break OAuth callbacks, cross-subdomain cookies, or HTTP local dev if not tested in a live browser Network tab.

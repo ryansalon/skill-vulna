@@ -92,7 +92,7 @@ Concise audit reference for **PHP (Laravel & CodeIgniter 3/4)**, **MySQL**, **Py
 
 ### Data Integrity, Transactions & Concurrency
 - **Storage engine & strict mode:** Flag `MyISAM` tables on transactional data (no ACID transactions or foreign keys—use `InnoDB`); check for disabled strict mode (`STRICT_TRANS_TABLES`) that silently truncates strings or stores `0000-00-00` dates.
-- **Transactions & locking:** Multi-step writes (orders, balances, inventory, coupons) must run inside explicit transactions (`transStart()`/`transComplete()` in CodeIgniter, `DB::transaction()` in Laravel, `START TRANSACTION`/`COMMIT`/`ROLLBACK`) with `SELECT ... FOR UPDATE` or atomic conditional updates (`UPDATE items SET stock = stock - ? WHERE id = ? AND stock >= ?`).
+- **Transactions & locking:** Multi-step writes (orders, balances, inventory, coupons, appointments) must run inside explicit transactions (`transStart()`/`transComplete()` in CodeIgniter, `DB::transaction()` in Laravel, `START TRANSACTION`/`COMMIT`/`ROLLBACK`) paired with `SELECT ... FOR UPDATE` (`lockForUpdate()`), atomic conditional updates (`UPDATE items SET stock = stock - ? WHERE id = ? AND stock >= ?`), or a database `UNIQUE` constraint for concurrent inserts (`DB::transaction()` alone does not prevent double writes).
 - **Types & charset:** Flag `FLOAT`/`DOUBLE` used for money (use `DECIMAL(12,2)` or integer minor units) and legacy 3-byte `utf8`/`utf8mb3` charsets (use `utf8mb4` to prevent truncation/emoji corruption).
 
 ### Query Performance & Schema QA
@@ -113,9 +113,9 @@ Concise audit reference for **PHP (Laravel & CodeIgniter 3/4)**, **MySQL**, **Py
 - Check payload limits: file upload MIME/extension/size limits, max array length, max page size, and string length bounds.
 
 ### Logic Bugs, Concurrency & State Safety
-- **TOCTOU / Race conditions:** Check-then-act on balances, coupon redemptions, inventory stock, or seat reservations without a DB transaction (`DB::transaction`, `session.begin()`, `prisma.$transaction`) and row locking (`lockForUpdate()`, `with_for_update()`) or atomic conditional `UPDATE ... WHERE stock >= ?`.
+- **TOCTOU / Race conditions:** Check-then-act on balances, coupon redemptions, inventory stock, or seat/slot reservations using `DB::transaction` / `session.begin()` / `prisma.$transaction` alone without row locking (`lockForUpdate()`, `with_for_update()`), an atomic conditional `UPDATE ... WHERE stock >= ?`, or a database `UNIQUE` constraint (for concurrent inserts).
 - **State machine gaps:** Confirm status transitions (e.g., `pending -> paid -> refunded`) validate the current state before updating.
-- **Auth/Role transitions:** Verify revoking a role or deactivating a user immediately invalidates access on subsequent requests.
+- **Auth/Role transitions:** Verify revoking a role or suspending/deactivating a user immediately invalidates access on subsequent requests—including clearing/rotating `remember_token`, revoking active sessions/API tokens, and enforcing active-status checks in auth middleware.
 
 ### File Uploads & Archive Extraction
 - **Look for:** Trusting client-supplied `Content-Type` or original filename; saving uploads inside the public webroot with executable extensions (`.php`, `.html`, `.svg`); missing max file size limits; extracting `.zip`/`.tar` archives without checking each entry's resolved path (zip-slip).
@@ -134,6 +134,6 @@ Concise audit reference for **PHP (Laravel & CodeIgniter 3/4)**, **MySQL**, **Py
 Check these common mitigations before logging a finding:
 - **Route/Global Middleware:** Confirm auth, CSRF, rate limiting, or RBAC is not already enforced in a parent route group, controller constructor, CI4 `app/Config/Filters.php`, CI3 hooks, Blueprint `before_request`, or global Express middleware.
 - **Framework Auto-Escaping & Parameterization:** Blade `{{ $val }}`, CodeIgniter `esc($val)` / `html_escape($val)`, Jinja2 `.html` templates (without `|safe`), React JSX `{val}`, and bound Query Builder / Eloquent / SQLAlchemy / Prisma parameters are safe by default—do not flag unless bypassed (e.g., third argument `FALSE` in CI `where()`).
-- **Dev/Test Fixtures:** Ignore clearly synthetic credentials inside `tests/`, `__tests__/`, or `.env.example` unless they are real live keys or wired into production code paths.
+- **Dev/Test Fixtures & Framework Casts:** Ignore model casts (`'password' => 'hashed'`, `'api_key' => 'encrypted'`), validation rules (`'password' => 'required|min:8'`), and clearly synthetic credentials inside `tests/`, `__tests__/`, `database/factories/`, or `*.example` files unless they are real live keys or wired into production code paths.
 - **Dev-Only Dependency Advisories:** Downgrade or label `devDependencies` / build-time advisories accurately instead of reporting them as Critical production risks.
 

@@ -23,7 +23,7 @@ Works across **Antigravity (AGY), Claude Code, OpenCode, Codex CLI / ChatGPT, Cu
 
 ### 1. Audit & Discovery (`/vulna` — Read-Only)
 1. **Secret & Misconfiguration Discovery (`scripts/scan_secrets.py` + optional `PATH` scanners)**
-   - Uses `scripts/scan_secrets.py` (zero-dependency Python stdlib default) to detect git-tracked and unignored `.env` files, hardcoded API keys/tokens/private keys, database connection URIs, PHP array passwords, CodeIgniter 4 dotted `.env` secrets, client-exposed `NEXT_PUBLIC_*`/`VITE_*`/`REACT_APP_*` secrets, and enabled debug flags (`DEBUG=True`, `APP_DEBUG=true`, `CI_ENVIRONMENT=development`, `db_debug`/`DBDebug`, PHP `display_errors`).
+   - Uses `scripts/scan_secrets.py` (zero-dependency Python stdlib default) to detect git-tracked and unignored `.env` files, hardcoded API keys/tokens/private keys, database connection URIs, PHP array passwords, CodeIgniter 4 dotted `.env` secrets, client-exposed `NEXT_PUBLIC_*`/`VITE_*`/`REACT_APP_*` secrets, and enabled debug flags (`DEBUG=True`, `APP_DEBUG=true`, `CI_ENVIRONMENT=development`, `db_debug`/`DBDebug`, PHP `display_errors`), while filtering common framework casts (e.g., Laravel `'password' => 'hashed'`) and excluding `tests/`, `database/factories/`, and `*.example` files by default (`--include-tests` / `--include-examples` for deep scans).
    - Auto-detects optional external scanners (**`gitleaks`**, **`semgrep`**, **`trivy`**) *only if already installed on `PATH`* and runs them read-only without installing packages.
    - Redacts matched secrets in structured JSON output and maps entry points, routes, and auth middleware.
 2. **Dependency Audits & OWASP Top 10 Code Review**
@@ -35,10 +35,11 @@ Works across **Antigravity (AGY), Claude Code, OpenCode, Codex CLI / ChatGPT, Cu
    - Runs existing test suites and linters/type checkers in read-only mode (no `--fix`).
    - Reviews critical user flows for logic bugs, TOCTOU race conditions, missing validation, N+1 queries, MySQL schema/transaction flaws, and unhandled errors.
 4. **Prioritized Audit Report**
-   - Ranks all verified findings **Critical → Low** in a master table (`ID | Type | Severity | Location (file:line) | Issue Summary`) with **Impact**, redacted **Evidence**, copy-pasteable patches, and **Residual Risks & Coverage Gaps**.
+   - Ranks all verified findings **Critical → Low** in a master table (`ID | Type | Severity | Location (file:line) | Issue Summary`) with strict **1 root cause = 1 `VULN-ID`**, **Impact**, redacted **Evidence**, copy-pasteable patches, and **Residual Risks & Coverage Gaps**.
 
 ### 2. Guided Remediation & Fix Playbook (`/vulna-fix`)
-- **Apply Mode (`/vulna-fix VULN-001 VULN-002`, `/vulna-fix critical`, `/vulna-fix all`):** Applies minimal, framework-idiomatic patches strictly for your approved scope, re-runs `scan_secrets.py` / dependency audits / tests / linters to prove the fix works, and lists any required manual operational follow-ups (like rotating leaked keys or purging `.env` from git history).
+- **Explicit Scope Required:** Only patches code when you explicitly invoke `/vulna-fix` with approved finding IDs or severity scope—never auto-edits during discovery.
+- **Apply Mode (`/vulna-fix VULN-001 VULN-002`, `/vulna-fix critical`, `/vulna-fix all`):** Applies minimal, framework-idiomatic patches strictly for your approved scope, verifies true concurrency protection (`lockForUpdate()` / `UNIQUE` constraints) on race fixes, requires a live DevTools Console + Network smoke check (and `Vite::isRunningHot()` check for Laravel/Vite) on CSP/CORS/cookie patches, re-runs `scan_secrets.py` / dependency audits / tests / linters, and lists any required manual operational follow-ups.
 - **Guide / How-To Mode (`/vulna-fix guide`, `/vulna-fix guide VULN-002`):** Stays **read-only** and gives a step-by-step playbook for each finding: **Root Cause**, **Before → After code**, **Operational/Config steps**, and **How to Verify Locally**.
 
 ---
@@ -133,7 +134,7 @@ python3 skills/vulna/scripts/scan_secrets.py .
 python skills/vulna/scripts/scan_secrets.py .
 ```
 
-Optional flags: `--compact` (single-line JSON), `--include-examples` (scan `.example`/`.sample` files), `--fail-on-findings` (exit code `1` when findings exist). Output also includes `available_scanners` (`gitleaks`, `semgrep`, `trivy` detected on `PATH`). Use `# vulna:ignore` or `// vulna:ignore` for transparent inline suppressions.
+Optional flags: `--compact` (single-line JSON), `--include-tests` (also scan `tests/`, `__tests__/`, `database/factories/`, and test files), `--include-examples` (also scan `.example`/`.sample`/`.template` files), `--fail-on-findings` (exit code `1` when findings exist). Output also includes `available_scanners` (`gitleaks`, `semgrep`, `trivy` detected on `PATH`) and `skipped_test_files`. Use `# vulna:ignore` or `// vulna:ignore` for transparent inline suppressions.
 
 ---
 

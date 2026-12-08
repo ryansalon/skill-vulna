@@ -1,6 +1,6 @@
 ---
 name: vulna
-description: Use when asked to perform a security audit, pentest review, OWASP Top 10 check, secret scan, dependency vulnerability audit, pre-release security review, or functional QA review of a codebase.
+description: Use when asked to audit, pentest, or run an OWASP Top 10, secret scan, CVE dependency audit, pre-release security review, or functional QA review of a codebase. Do not use for writing new features, formatting-only requests, UI styling, or applying code fixes (use vulna-fix).
 ---
 
 # Vulna — Security Audit & Functional QA Skill
@@ -23,6 +23,7 @@ During Phases 1 through 4, operate in **strict read-only mode**:
 | "Let me send a quick payload to localhost to confirm the bug." | Static evidence is required; never run live exploits without explicit approval. |
 | "I'll run `npm audit fix` to clear the vulnerabilities." | Mutates lockfiles and may break builds. Audit only; report recommended upgrades. |
 | "`pip-audit` isn't installed, I'll just eyeball `requirements.txt` and call it clean." | Never fake a missing tool check. Mark the check `SKIPPED (tool unavailable)`. |
+| "These three small issues are low severity, I'll bundle them under one `VULN-ID`." | Bundling unrelated bugs breaks surgical `/vulna-fix <ID>` patching. One root cause or endpoint = one `VULN-ID`. |
 
 ### 2. Evidence-Only & No Silent Fallbacks
 - **Zero speculation:** Never report a vulnerability or bug unless you directly read the exact source lines or observed the exact tool output. Never guess file paths or line numbers.
@@ -30,6 +31,11 @@ During Phases 1 through 4, operate in **strict read-only mode**:
 - **Verify mitigations before reporting:** Before logging any finding, check route groups, global middleware, framework defaults (e.g., Blade `{{ }}`, Jinja2 auto-escaping, React JSX escaping, ORM parameterization), and upstream validators. Drop findings neutralized by existing defenses.
 - **Separate confirmed vs. unverified:** Only confirmed issues enter the Master Findings Table. Put anything that depends on external runtime/infra config (WAF, IAM, reverse proxy headers, prod `.env`) or skipped tools under **Residual Risks & Coverage Gaps**.
 - **Redact live secrets:** Never echo raw credentials, API keys, private keys, or tokens verbatim in the report. Always redact values (e.g., `AKIA...EF`).
+
+### 3. One Root Cause = One `VULN-ID`
+- Every independent vulnerability, bug, or affected endpoint/component **MUST** receive its own `VULN-ID`.
+- **NEVER** bundle unrelated issues, separate endpoints, or distinct remediation tasks under a single `VULN-ID` (even when they share a severity tier or category).
+- Group multiple file locations under one `VULN-ID` **only** when they share a single root cause resolved by one single-site change (e.g., a shared middleware, base model, or single config key). If fixing them requires independent edits, trade-offs, or verification steps, split them into separate IDs so `/vulna-fix <ID>` stays surgical and reviewable.
 
 ---
 
@@ -43,7 +49,7 @@ Execute all four phases in order. Resolve bundled paths (`scripts/scan_secrets.p
    ```bash
    python3 <skill_dir>/scripts/scan_secrets.py .
    ```
-   *(Use `python` on Windows where `python3` is not aliased. If Python or shell execution is unavailable, record **Secret Scan (`scan_secrets.py`)** as **`SKIPPED (tool unavailable)`** in Phase 4—do not silently substitute a fake manual scan.)*
+   *(Use `python` on Windows where `python3` is not aliased. Test directories, `database/factories/`, and `*.example` files are excluded by default to prevent false positives—pass `--include-tests` or `--include-examples` for deep scans. If Python or shell execution is unavailable, record **Secret Scan (`scan_secrets.py`)** as **`SKIPPED (tool unavailable)`** in Phase 4—do not silently substitute a fake manual scan.)*
 
    Review the structured JSON output for:
    - Tracked or unignored `.env` files (`tracked_env`)
@@ -89,7 +95,7 @@ Execute all four phases in order. Resolve bundled paths (`scripts/scan_secrets.p
    - Run configured linters and type checkers (`ruff check`, `mypy`, `phpstan`, `eslint`, `tsc --noEmit`) when present.
 
 2. **Review critical user flows** (authentication, signup/password reset, payments/credits, role changes, core CRUD mutations, uploads, webhooks):
-   - **Logic bugs & concurrency**: Off-by-one errors, broken state transitions, inverted auth/boolean checks, floating-point money math, and TOCTOU race conditions (missing DB transactions or row locks on balances/inventory/coupons).
+   - **Logic bugs & concurrency**: Off-by-one errors, broken state transitions, inverted auth/boolean checks, floating-point money math, incomplete account suspension/deactivation (missing `remember_token`, session, or API token revocation), and TOCTOU race conditions (`DB::transaction()` without `lockForUpdate()`, atomic `UPDATE ... WHERE`, or a database `UNIQUE` constraint).
    - **Missing validation**: Missing schema/FormRequest validation, unbounded pagination/arrays, missing upload size/MIME/extension checks, and missing boundary checks (negative quantities, zero division, null dereferences).
    - **N+1 queries & bottlenecks**: Queries or HTTP calls inside loops, missing eager loading, unbounded `all()` fetches, and missing outbound request timeouts.
    - **Unhandled errors**: Swallowed exceptions (`except: pass`, empty `catch`), unhandled promise rejections, raw internal errors leaked to clients, and partial writes on failure.
@@ -126,7 +132,7 @@ Compile all verified findings from Phases 1–3 into one structured report.
    | VULN-003 | QA-Perf | Medium | routes/orders.js:88 | N+1 query inside order line-item loop |
    ```
 
-   Use consistent `Type` tags: `Secret`, `Config`, `Dependency`, `OWASP-A01`..`OWASP-A10`, `QA-Logic`, `QA-Validation`, `QA-Perf`, `QA-Error`. If no confirmed findings exist in a severity level (or overall), state that explicitly rather than inventing filler issues.
+   Use consistent `Type` tags: `Secret`, `Config`, `Dependency`, `OWASP-A01`..`OWASP-A10`, `QA-Logic`, `QA-Validation`, `QA-Perf`, `QA-Error`. Enforce **1 root cause = 1 `VULN-ID`**—never merge unrelated bugs or endpoints into a single row. If no confirmed findings exist in a severity level (or overall), state that explicitly rather than inventing filler issues.
 
 3. **Detailed Findings** (one section per finding ID, in the same severity order):
    - **Impact**: Concrete security, data integrity, or user-facing consequence.
@@ -134,7 +140,17 @@ Compile all verified findings from Phases 1–3 into one structured report.
    - **Remediation Patch**: Minimal, copy-pasteable unified diff or drop-in code patch, plus required operational actions (e.g., rotating exposed keys or purging `.env` from git history).
 
 4. **Residual Risks & Coverage Gaps**
-   - List anything static review could not verify (e.g., production environment variables, cloud IAM/WAF, unavailable scanners, or untested runtime paths).
+   - List anything static review could not verify (e.g., production environment variables, cloud IAM/WAF, unavailable scanners, excluded test/factory directories when `--include-tests` was not used, or untested runtime/browser paths).
 
 5. **Approval Gate & Remediation Handoff**
    - End by asking which finding IDs (if any) the user approves for patching, and suggest running `/vulna-fix <IDs | critical | all>` to apply and verify fixes safely—or `/vulna-fix guide <IDs>` for a read-only, step-by-step manual fix playbook. Do not modify any files until confirmed.
+
+---
+
+## Gotchas
+
+- **`DB::transaction()` without locks is not race-safe:** Wrapping a check-then-act in a transaction alone does not block concurrent double writes. Check for `lockForUpdate()`, atomic conditional `UPDATE ... WHERE`, or a database `UNIQUE` constraint (for concurrent inserts).
+- **Incomplete account suspension/deactivation:** Flipping `is_active = false` or `suspended_at` without rotating/clearing `remember_token`, revoking active sessions/API tokens, and enforcing active-status checks in auth middleware leaves existing sessions alive.
+- **Framework casts & fixtures masquerading as secrets:** Model casts (`'password' => 'hashed'`, `'api_key' => 'encrypted'`), validation rules (`'password' => 'required|min:8'`), `tests/`, `database/factories/`, and `*.example` files frequently look like hardcoded secrets—verify surrounding context before reporting.
+- **Passing header tests do not guarantee browser compatibility:** Seeing a strict CSP or cookie header in code/tests does not confirm runtime safety; note inline-style, chart, and Vite HMR (`Vite::isRunningHot()`) risks when recommending strict headers.
+- **Bundling unrelated issues under one `VULN-ID`:** Grouping distinct bugs or endpoints under a single ID breaks surgical `/vulna-fix <ID>` reviews—split every independent root cause into its own ID.
